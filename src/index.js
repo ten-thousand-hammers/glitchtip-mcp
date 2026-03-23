@@ -258,6 +258,31 @@ export class GlitchtipMCPServer {
                   }
                 });
               }
+
+              // Strip source context lines from exception stack frames and
+              // prioritize in-app frames to keep the response LLM-friendly.
+              // Context lines (surrounding source code) account for ~50% of
+              // a typical issue payload but add little value for an LLM.
+              if (entry.type === 'exception' && entry.data?.values) {
+                entry.data.values.forEach(exc => {
+                  if (exc.stacktrace?.frames) {
+                    const allFrames = exc.stacktrace.frames;
+                    const appFrames = allFrames.filter(f => f.inApp);
+                    // Prefer in-app frames; fall back to last 30 library frames
+                    const kept = appFrames.length > 0
+                      ? appFrames
+                      : allFrames.slice(-30);
+                    const removed = allFrames.length - kept.length;
+                    exc.stacktrace.frames = kept.map(f => {
+                      delete f.context;
+                      return f;
+                    });
+                    if (removed > 0) {
+                      exc.stacktrace.framesOmitted = `${removed} frames omitted`;
+                    }
+                  }
+                });
+              }
             });
           }
         }
